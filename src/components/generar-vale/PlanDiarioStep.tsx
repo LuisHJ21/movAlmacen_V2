@@ -55,7 +55,7 @@ export function PlanDiarioStep({ movement, itemCount, selected, onConfirm }: Pla
           items={planes.map((p) => ({
             key: p.codigo,
             badge: p.codigo,
-            title: p.descripcion || p.codigo,
+            title: `${p.especie} - ${p.descripcion}` || p.codigo,
             meta: p.especie ? `Especie ${p.especie}` : undefined,
             searchText: p.especie,
           }))}
