@@ -1,9 +1,11 @@
 import { axiosClient } from '@/api/axiosClient'
 import { isAxiosError } from 'axios'
 import type {
+  ApiArticulosDisponiblesResponse,
   ApiMatricesResponse,
   ApiReferencesResponse,
   ApiWarehousesResponse,
+  ArticuloDisponible,
   Matrix,
   ReferenceDocument,
   Warehouse,
@@ -67,6 +69,24 @@ export const almacenService = {
       ubicaciones: cleanText(w.codUbicacion).split(',').map(cleanText).filter(Boolean),
       saldo: toNumber(w.saldo),
     }))
+  },
+
+  async getArticulosDisponibles(almacen: string): Promise<ArticuloDisponible[]> {
+    const { data } = await axiosClient.get<ApiArticulosDisponiblesResponse>('/almacen/articulos-disponibles', {
+      params: { almacen },
+    })
+
+    if (!data.success) throw new Error('No fue posible obtener los artículos disponibles')
+
+    return data.data
+      .map((a): ArticuloDisponible => ({
+        codigo: cleanText(a.codArt),
+        descripcion: cleanText(a.descArt),
+        saldo: toNumber(a.sldoTotal),
+        pesoUnidad: toNumber(a.pesoUnd),
+        unidad: cleanText(a.und),
+      }))
+      .filter((a) => a.saldo > 0)
   },
 
   async getReferences({ articleCode, movementCode, docNumber = '' }: ReferenceQuery): Promise<ReferenceDocument[]> {

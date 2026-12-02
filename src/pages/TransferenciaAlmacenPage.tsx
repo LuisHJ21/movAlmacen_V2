@@ -6,6 +6,8 @@ import { getApiErrorMessage } from '@/api/axiosClient'
 import { SelectorUbicacion } from '@/components/asignar-ubicacion/SelectorUbicacion'
 import { ScanPalletStep } from '@/components/generar-vale/ScanPalletStep'
 import { ValeExtrasFields } from '@/components/generar-vale/ValeExtrasFields'
+import { ArticulosResumen } from '@/components/transferencia-almacen/ArticulosResumen'
+import { ArticulosStep } from '@/components/transferencia-almacen/ArticulosStep'
 import { PalletTransferCard } from '@/components/transferencia-almacen/PalletTransferCard'
 import { RutaTransferencia } from '@/components/transferencia-almacen/RutaTransferencia'
 import { TransferenciaGuardada } from '@/components/transferencia-almacen/TransferenciaGuardada'
@@ -15,6 +17,7 @@ import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { OptionList, type OptionItem } from '@/components/ui/OptionList'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { useArticulosDisponibles } from '@/hooks/useArticulosDisponibles'
 import { useAuth } from '@/hooks/useAuth'
 import { useSelectorUbicacion } from '@/hooks/useSelectorUbicacion'
 import { useWarehouses } from '@/hooks/useWarehouses'
@@ -23,10 +26,10 @@ import type { Pallet, PalletData, TipoTransferencia } from '@/interfaces/pallet.
 import { palletService } from '@/services/pallet.service'
 import { transferenciaService, type TransferenciaGuardada as Guardada } from '@/services/transferencia.service'
 import { formatCount, formatQuantity, formatWeight, toSentenceCase } from '@/utils/format'
-import { buildTransferenciaRequest, tipoTransferencia } from '@/utils/transferencia'
+import { ALMACEN_SIN_PALLET, buildTransferenciaRequest, tipoTransferencia, type CantidadArticulo } from '@/utils/transferencia'
 import { generateFormId } from '@/utils/vale'
 
-type Step = 'origen' | 'destino' | 'scan' | 'ubicacion' | 'resumen' | 'extras' | 'guardado'
+type Step = 'origen' | 'destino' | 'articulos' | 'scan' | 'ubicacion' | 'resumen' | 'extras' | 'guardado'
 
 interface AlertaPallet {
   titulo: string
@@ -37,6 +40,7 @@ interface AlertaPallet {
 const stepTitles: Record<Exclude<Step, 'ubicacion'>, string> = {
   origen: 'Almacén origen',
   destino: 'Almacén destino',
+  articulos: 'Artículos a transferir',
   scan: 'Escanear pallet',
   resumen: 'Resumen',
   extras: 'Datos adicionales',
@@ -55,6 +59,7 @@ export default function TransferenciaAlmacenPage() {
   const [isVerifying, setIsVerifying] = useState(false)
   const [verifyError, setVerifyError] = useState<string>()
   const [alerta, setAlerta] = useState<AlertaPallet | null>(null)
+  const [cantidades, setCantidades] = useState<Record<string, CantidadArticulo>>({})
   const { usuario } = useAuth()
 
   const [cargadaEn, setCargadaEn] = useState(() => new Date())
@@ -69,7 +74,11 @@ export default function TransferenciaAlmacenPage() {
 
   const { warehouses, isLoading, error, reload } = useWarehouses()
 
-  const requiereUbicacion = tipo === '0' && !!destino && destino.ubicaciones.length > 0
+  const sinPallet = origen?.codigo === ALMACEN_SIN_PALLET
+  const disponibles = useArticulosDisponibles(sinPallet ? ALMACEN_SIN_PALLET : '')
+  const seleccionados = disponibles.articulos.filter((a) => a.codigo in cantidades)
+
+  const requiereUbicacion = !sinPallet && tipo === '0' && !!destino && destino.ubicaciones.length > 0
   const selector = useSelectorUbicacion(destino, step === 'ubicacion')
 
   useEffect(() => {
@@ -86,6 +95,7 @@ export default function TransferenciaAlmacenPage() {
   const elegirOrigen = (code: string) => {
     const warehouse = warehouses.find((w) => w.codigo === code)
     if (!warehouse) return
+    if (warehouse.codigo !== origen?.codigo) setCantidades({})
     setOrigen(warehouse)
     if (destino?.codigo === warehouse.codigo) setDestino(null)
     setStep('destino')
@@ -96,8 +106,16 @@ export default function TransferenciaAlmacenPage() {
     if (!warehouse) return
     if (warehouse.codigo !== destino?.codigo) selector.reiniciar()
     setDestino(warehouse)
-    setStep('scan')
+    setStep(sinPallet ? 'articulos' : 'scan')
   }
+
+  const cambiarCantidad = (codigo: string, cantidad?: CantidadArticulo) =>
+    setCantidades((current) => {
+      const next = { ...current }
+      if (cantidad === undefined) delete next[codigo]
+      else next[codigo] = cantidad
+      return next
+    })
 
   const handleScanned = async (code: string) => {
     if (!origen || !destino) return
@@ -179,7 +197,8 @@ export default function TransferenciaAlmacenPage() {
   const items = datos?.items ?? []
   const totalBultos = items.reduce((sum, i) => sum + i.bultos, 0)
   const totalPeso = items.reduce((sum, i) => sum + i.peso, 0)
-  const puedeGuardar = !!pallet && !!origen && !!destino && items.length > 0 && (!requiereUbicacion || selector.completo)
+  // Pendiente: el guardado sin pallet; falta definir su formato en el backend.
+  const puedeGuardar = !sinPallet && !!pallet && !!origen && !!destino && items.length > 0 && (!requiereUbicacion || selector.completo)
 
   const handleGuardar = async () => {
     setConfirmarGuardar(false)
@@ -218,6 +237,8 @@ export default function TransferenciaAlmacenPage() {
   const goBack = () => {
     if (step === 'extras') return setStep('resumen')
     if (step === 'destino') return setStep('origen')
+    if (step === 'articulos') return setStep('destino')
+    if (step === 'resumen' && sinPallet) return setStep('articulos')
     if (step === 'scan') {
       setVerifyError(undefined)
       return setStep('destino')
@@ -231,7 +252,7 @@ export default function TransferenciaAlmacenPage() {
   const stepNumber =
     step === 'ubicacion'
       ? 4 + selector.paso
-      : { origen: 1, destino: 2, scan: 3, resumen: requiereUbicacion ? 9 : 4, extras: requiereUbicacion ? 10 : 5, guardado: requiereUbicacion ? 11 : 6 }[step]
+      : { origen: 1, destino: 2, articulos: 3, scan: 3, resumen: requiereUbicacion ? 9 : 4, extras: requiereUbicacion ? 10 : 5, guardado: requiereUbicacion ? 11 : 6 }[step]
   const stepTitle = step === 'ubicacion' ? `Ubicación destino · ${selector.parte?.titulo ?? ''}` : stepTitles[step]
 
   return (
@@ -281,6 +302,19 @@ export default function TransferenciaAlmacenPage() {
         </div>
       )}
 
+      {step === 'articulos' && (
+        <ArticulosStep
+          almacen={ALMACEN_SIN_PALLET}
+          articulos={disponibles.articulos}
+          cantidades={cantidades}
+          onCantidadChange={cambiarCantidad}
+          isLoading={disponibles.isLoading}
+          error={disponibles.error}
+          onRetry={() => void disponibles.reload()}
+          onContinue={() => setStep('resumen')}
+        />
+      )}
+
       {step === 'scan' && origen && (
         <ScanPalletStep
           onScanned={handleScanned}
@@ -315,11 +349,17 @@ export default function TransferenciaAlmacenPage() {
         </div>
       )}
 
+      {step === 'resumen' && sinPallet && (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
+          <ArticulosResumen articulos={seleccionados} cantidades={cantidades} />
+        </div>
+      )}
+
       {step === 'resumen' && (
         <div className="border-t border-border bg-card px-4 py-3">
           <Button
             fullWidth
-            disabled={!puedeGuardar}
+            disabled={sinPallet ? seleccionados.length === 0 : !puedeGuardar}
             icon={<ArrowRight aria-hidden className="size-5" />}
             onClick={() => {
               setSaveError(undefined)
@@ -346,6 +386,11 @@ export default function TransferenciaAlmacenPage() {
 
       {step === 'extras' && (
         <div className="space-y-2 border-t border-border bg-card px-4 py-3">
+          {sinPallet && (
+            <Alert type="info">
+              El guardado desde {ALMACEN_SIN_PALLET} aún no está disponible. Esta transferencia no se registrará.
+            </Alert>
+          )}
           {saveError && <Alert type="error">{saveError}</Alert>}
           <Button
             fullWidth

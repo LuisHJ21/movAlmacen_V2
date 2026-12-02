@@ -1,7 +1,59 @@
-import type { Warehouse } from '@/interfaces/almacen.interface'
+import type { ArticuloDisponible, Warehouse } from '@/interfaces/almacen.interface'
 import type { Pallet, PalletItem, TipoTransferencia } from '@/interfaces/pallet.interface'
 import type { TransferenciaRequest } from '@/interfaces/transferencia.interface'
-import { roundKg, toApiDateTime } from './vale'
+import type { ValeLine, ValeLineErrors } from '@/interfaces/vale.interface'
+import { calcExtraKg, lineWeight, roundKg, toApiDateTime, validateValeLine } from './vale'
+
+/** Almacén origen cuyas transferencias se hacen por artículo, sin escanear un pallet. */
+export const ALMACEN_SIN_PALLET = 'ALPRTE'
+
+// shortcut: lotes fijos solo para el diseño, reemplazar por la consulta al endpoint de lotes
+export const LOTES_EJEMPLO = ['LOTE-001', 'LOTE-002', 'LOTE-003']
+
+export interface CantidadArticulo {
+  bultos: number
+  kgAdicional: number
+  loteSalida: string
+  loteIngreso: string
+}
+
+export type ErroresArticulo = ValeLineErrors & Partial<Record<'loteSalida' | 'loteIngreso', string>>
+
+/** Línea equivalente a la del vale, para reutilizar su cálculo de peso y sus validaciones. */
+// shortcut: asume saldos en KGR, adaptar las etiquetas y el total si la API devuelve otra unidad
+export function lineaArticulo(articulo: ArticuloDisponible, { bultos, kgAdicional }: Pick<CantidadArticulo, 'bultos' | 'kgAdicional'>): ValeLine {
+  return {
+    item: articulo.codigo,
+    codPallet: '',
+    traza: '',
+    lote: '',
+    referencia: null,
+    pesoUnidad: articulo.pesoUnidad,
+    bultos,
+    kgAdicional,
+    bultosDisponibles: articulo.pesoUnidad > 0 ? Math.floor(roundKg(articulo.saldo / articulo.pesoUnidad)) : 0,
+    pesoDisponible: articulo.saldo,
+  }
+}
+
+/** Al elegir un artículo se propone todo su saldo, separado en bultos completos y kg adicional. */
+export function cantidadInicial(articulo: ArticuloDisponible): CantidadArticulo {
+  return {
+    bultos: lineaArticulo(articulo, { bultos: 0, kgAdicional: 0 }).bultosDisponibles,
+    kgAdicional: calcExtraKg(articulo.saldo, articulo.pesoUnidad),
+    loteSalida: '',
+    loteIngreso: '',
+  }
+}
+
+export function erroresArticulo(articulo: ArticuloDisponible, cantidad: CantidadArticulo): ErroresArticulo {
+  const linea = lineaArticulo(articulo, cantidad)
+  const errores: ErroresArticulo = validateValeLine(linea, { editable: true })
+  if (Object.keys(errores).length === 0 && lineWeight(linea) <= 0) errores.peso = 'Ingresa bultos o kg adicional'
+  if (!cantidad.loteSalida) errores.loteSalida = 'Elige el lote de salida'
+  if (!cantidad.loteIngreso) errores.loteIngreso = 'Elige el lote de ingreso'
+  return errores
+}
 
 /**
  * tipo de /pallet/datatransfer: '1' si el almacén origen no tiene códigos de ubicación,

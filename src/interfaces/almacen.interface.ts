@@ -15,6 +15,25 @@ export interface Warehouse {
   saldo: number
 }
 
+export interface ApiArticulosDisponiblesResponse {
+  success: boolean
+  data: Array<{
+    codArt: string
+    descArt: string
+    sldoTotal: string
+    pesoUnd: string
+    und: string
+  }>
+}
+
+export interface ArticuloDisponible {
+  codigo: string
+  descripcion: string
+  saldo: number
+  pesoUnidad: number
+  unidad: string
+}
+
 export interface ApiReferencesResponse {
   success: boolean
   data: Array<{
