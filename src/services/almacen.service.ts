@@ -2,10 +2,12 @@ import { axiosClient } from '@/api/axiosClient'
 import { isAxiosError } from 'axios'
 import type {
   ApiArticulosDisponiblesResponse,
+  ApiLotesResponse,
   ApiMatricesResponse,
   ApiReferencesResponse,
   ApiWarehousesResponse,
   ArticuloDisponible,
+  Lote,
   Matrix,
   ReferenceDocument,
   Warehouse,
@@ -87,6 +89,19 @@ export const almacenService = {
         unidad: cleanText(a.und),
       }))
       .filter((a) => a.saldo > 0)
+  },
+
+  async getLotes(tmov: string, articulo: string, almacen: string): Promise<Lote[]> {
+    const { data } = await axiosClient.get<ApiLotesResponse>('/lotes', { params: { tmov, articulo, almacen } })
+
+    if (!data.success) throw new Error('No fue posible obtener los lotes')
+
+    const lotes = new Map<string, Lote>()
+    for (const l of data.data) {
+      const codigo = cleanText(l.codTempla)
+      if (codigo && !lotes.has(codigo)) lotes.set(codigo, { codigo, saldo: cleanText(l.saldo) === '' ? null : toNumber(l.saldo) })
+    }
+    return [...lotes.values()]
   },
 
   async getReferences({ articleCode, movementCode, docNumber = '' }: ReferenceQuery): Promise<ReferenceDocument[]> {

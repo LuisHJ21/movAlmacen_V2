@@ -5,7 +5,7 @@ interface ImportMetaEnv {
 }
 
 interface Window {
-  APP_CONFIG?: { apiUrl?: string }
+  APP_CONFIG?: { apiUrl?: string; tmovSalida?: string; tmovIngreso?: string }
 }
 
 interface ImportMeta {

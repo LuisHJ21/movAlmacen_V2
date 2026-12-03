@@ -1,23 +1,25 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, Package, PackageCheck, Search, Weight, type LucideIcon } from 'lucide-react'
+import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, Package, PackageCheck, Search, Weight } from 'lucide-react'
 import { StepFooter } from '@/components/generar-vale/StepFooter'
 import { DecimalInput } from '@/components/ui/DecimalInput'
 import { NumberStepper } from '@/components/ui/NumberStepper'
 import { OptionList } from '@/components/ui/OptionList'
+import { LoteField } from '@/components/transferencia-almacen/LoteField'
 import type { ArticuloDisponible } from '@/interfaces/almacen.interface'
 import { formatCount, formatQuantity, formatWeight, toSentenceCase } from '@/utils/format'
 import {
   cantidadInicial,
   erroresArticulo,
   lineaArticulo,
-  LOTES_EJEMPLO,
+  TMOV_TRANSFERENCIA,
   type CantidadArticulo,
 } from '@/utils/transferencia'
 import { lineWeight } from '@/utils/vale'
 
 interface ArticulosStepProps {
   almacen: string
+  destino: string
   articulos: ArticuloDisponible[]
   cantidades: Record<string, CantidadArticulo>
   onCantidadChange: (codigo: string, cantidad?: CantidadArticulo) => void
@@ -27,46 +29,9 @@ interface ArticulosStepProps {
   onContinue: () => void
 }
 
-interface LoteSelectProps {
-  id: string
-  Icon: LucideIcon
-  label: string
-  value: string
-  invalid: boolean
-  describedBy?: string
-  onChange: (lote: string) => void
-}
-
-function LoteSelect({ id, Icon, label, value, invalid, describedBy, onChange }: LoteSelectProps) {
-  return (
-    <div className="min-w-0">
-      <label htmlFor={id} className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Icon aria-hidden className="size-4 text-primary" />
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.value)}
-        className={`h-touch w-full rounded-lg border-2 bg-card px-2.5 font-mono text-base font-semibold focus:border-primary focus:outline-none ${
-          invalid ? 'border-destructive' : 'border-border-strong'
-        } ${value ? 'text-foreground' : 'text-stone-400'}`}
-      >
-        <option value="">Elegir</option>
-        {LOTES_EJEMPLO.map((lote) => (
-          <option key={lote} value={lote} className="text-foreground">
-            {lote}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
-
 export function ArticulosStep({
   almacen,
+  destino,
   articulos,
   cantidades,
   onCantidadChange,
@@ -260,10 +225,13 @@ export function ArticulosStep({
                       </span>
                     </p>
 
-                    <div className="py-2.5">
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <LoteSelect
+                    <div className="grid grid-cols-2 gap-2.5 py-2.5">
+                        <LoteField
                           id={`${id}-${a.codigo}-salida`}
+                          tmov={TMOV_TRANSFERENCIA.salida}
+                          soloConSaldo
+                          articulo={a.codigo}
+                          almacen={almacen}
                           Icon={ArrowUpFromLine}
                           label="Lote de salida"
                           value={cantidad.loteSalida}
@@ -271,8 +239,11 @@ export function ArticulosStep({
                           describedBy={describedBy}
                           onChange={(loteSalida) => cambiar({ loteSalida })}
                         />
-                        <LoteSelect
+                        <LoteField
                           id={`${id}-${a.codigo}-ingreso`}
+                          tmov={TMOV_TRANSFERENCIA.ingreso}
+                          articulo={a.codigo}
+                          almacen={destino}
                           Icon={ArrowDownToLine}
                           label="Lote de ingreso"
                           value={cantidad.loteIngreso}
@@ -280,8 +251,6 @@ export function ArticulosStep({
                           describedBy={describedBy}
                           onChange={(loteIngreso) => cambiar({ loteIngreso })}
                         />
-                      </div>
-                      <p className="mt-1.5 text-xs text-muted-foreground">Lotes de ejemplo hasta conectar el endpoint.</p>
                     </div>
                   </div>
                 )}

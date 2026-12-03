@@ -7,8 +7,11 @@ import { calcExtraKg, lineWeight, roundKg, toApiDateTime, validateValeLine } fro
 /** Almacén origen cuyas transferencias se hacen por artículo, sin escanear un pallet. */
 export const ALMACEN_SIN_PALLET = 'ALPRTE'
 
-// shortcut: lotes fijos solo para el diseño, reemplazar por la consulta al endpoint de lotes
-export const LOTES_EJEMPLO = ['LOTE-001', 'LOTE-002', 'LOTE-003']
+// Valores por defecto por si el config.js de un servidor es anterior a estas claves.
+export const TMOV_TRANSFERENCIA = {
+  salida: window.APP_CONFIG?.tmovSalida?.trim() || 'S04',
+  ingreso: window.APP_CONFIG?.tmovIngreso?.trim() || 'I04',
+}
 
 export interface CantidadArticulo {
   bultos: number
@@ -70,7 +73,7 @@ interface BuildTransferenciaRequestParams {
   formIdSalida: string
   formIdIngreso: string
   usuario: string
-  pallet: Pallet
+  pallet: Pick<Pallet, 'codigo'>
   origen: Warehouse
   destino: Warehouse
   items: PalletItem[]
@@ -116,5 +119,38 @@ export function buildTransferenciaRequest({
     idFormI: formIdIngreso,
     idFormS: formIdSalida,
     ubicacion,
+  }
+}
+
+interface BuildTransferenciaArticulosRequestParams extends Omit<BuildTransferenciaRequestParams, 'pallet' | 'items' | 'ubicacion'> {
+  articulos: ArticuloDisponible[]
+  cantidades: Record<string, CantidadArticulo>
+}
+
+/** Misma petición que la transferencia de un pallet, sin pallet: cada artículo lleva sus lotes de salida e ingreso. */
+export function buildTransferenciaArticulosRequest({
+  articulos,
+  cantidades,
+  ...cabecera
+}: BuildTransferenciaArticulosRequestParams): TransferenciaRequest {
+  const base = buildTransferenciaRequest({ ...cabecera, pallet: { codigo: '' }, items: [], ubicacion: '' })
+  return {
+    ...base,
+    detalles: articulos.map((a) => {
+      const cantidad = cantidades[a.codigo]
+      return {
+        codArt: a.codigo,
+        item: '',
+        peso: String(lineWeight(lineaArticulo(a, cantidad))),
+        fecha: '',
+        lote: cantidad.loteSalida,
+        traza: '',
+        numPallet: '',
+        pesoUnd: String(a.pesoUnidad),
+        loteOrg: cantidad.loteSalida,
+        loteDest: cantidad.loteIngreso,
+        matriz: '',
+      }
+    }),
   }
 }

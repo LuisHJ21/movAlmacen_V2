@@ -34,6 +34,17 @@ export interface ArticuloDisponible {
   unidad: string
 }
 
+export interface ApiLotesResponse {
+  success: boolean
+  data: Array<{ codTempla: string; saldo: string }>
+}
+
+export interface Lote {
+  codigo: string
+  /** null cuando la API devuelve el saldo vacío. */
+  saldo: number | null
+}
+
 export interface ApiReferencesResponse {
   success: boolean
   data: Array<{

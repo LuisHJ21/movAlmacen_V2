@@ -26,8 +26,15 @@ import type { Pallet, PalletData, TipoTransferencia } from '@/interfaces/pallet.
 import { palletService } from '@/services/pallet.service'
 import { transferenciaService, type TransferenciaGuardada as Guardada } from '@/services/transferencia.service'
 import { formatCount, formatQuantity, formatWeight, toSentenceCase } from '@/utils/format'
-import { ALMACEN_SIN_PALLET, buildTransferenciaRequest, tipoTransferencia, type CantidadArticulo } from '@/utils/transferencia'
-import { generateFormId } from '@/utils/vale'
+import {
+  ALMACEN_SIN_PALLET,
+  buildTransferenciaArticulosRequest,
+  buildTransferenciaRequest,
+  lineaArticulo,
+  tipoTransferencia,
+  type CantidadArticulo,
+} from '@/utils/transferencia'
+import { generateFormId, lineWeight } from '@/utils/vale'
 
 type Step = 'origen' | 'destino' | 'articulos' | 'scan' | 'ubicacion' | 'resumen' | 'extras' | 'guardado'
 
@@ -195,31 +202,51 @@ export default function TransferenciaAlmacenPage() {
 
 
   const items = datos?.items ?? []
-  const totalBultos = items.reduce((sum, i) => sum + i.bultos, 0)
-  const totalPeso = items.reduce((sum, i) => sum + i.peso, 0)
-  // Pendiente: el guardado sin pallet; falta definir su formato en el backend.
-  const puedeGuardar = !sinPallet && !!pallet && !!origen && !!destino && items.length > 0 && (!requiereUbicacion || selector.completo)
+  const totalBultos = sinPallet
+    ? seleccionados.reduce((sum, a) => sum + cantidades[a.codigo].bultos, 0)
+    : items.reduce((sum, i) => sum + i.bultos, 0)
+  const totalPeso = sinPallet
+    ? seleccionados.reduce((sum, a) => sum + lineWeight(lineaArticulo(a, cantidades[a.codigo])), 0)
+    : items.reduce((sum, i) => sum + i.peso, 0)
+  const puedeGuardar =
+    !!origen &&
+    !!destino &&
+    (sinPallet ? seleccionados.length > 0 : !!pallet && items.length > 0 && (!requiereUbicacion || selector.completo))
+
+  // Fecha e ids del formulario se fijan al llegar al resumen: un reintento de guardado reutiliza los mismos ids.
+  const continuarConArticulos = () => {
+    const ahora = new Date()
+    setCargadaEn(ahora)
+    setFormIds({ salida: generateFormId(ahora), ingreso: generateFormId(ahora) })
+    setSaveError(undefined)
+    setStep('resumen')
+  }
 
   const handleGuardar = async () => {
     setConfirmarGuardar(false)
-    if (!puedeGuardar || isSaving || !pallet || !origen || !destino || !usuario) return
+    if (!puedeGuardar || isSaving || !origen || !destino || !usuario) return
     setIsSaving(true)
     setSaveError(undefined)
+    const cabecera = {
+      date: cargadaEn,
+      formIdSalida: formIds.salida,
+      formIdIngreso: formIds.ingreso,
+      usuario: usuario.usuario,
+      origen,
+      destino,
+      recepcionado,
+      observaciones,
+    }
     try {
       const result = await transferenciaService.create(
-        buildTransferenciaRequest({
-          date: cargadaEn,
-          formIdSalida: formIds.salida,
-          formIdIngreso: formIds.ingreso,
-          usuario: usuario.usuario,
-          pallet,
-          origen,
-          destino,
-          items,
-          ubicacion: requiereUbicacion ? selector.codigo : tipo === '1' ? (pallet.ubicacion ?? '') : '',
-          recepcionado,
-          observaciones,
-        }),
+        sinPallet || !pallet
+          ? buildTransferenciaArticulosRequest({ ...cabecera, articulos: seleccionados, cantidades })
+          : buildTransferenciaRequest({
+              ...cabecera,
+              pallet,
+              items,
+              ubicacion: requiereUbicacion ? selector.codigo : tipo === '1' ? (pallet.ubicacion ?? '') : '',
+            }),
       )
       setGuardada(result)
       setStep('guardado')
@@ -302,16 +329,17 @@ export default function TransferenciaAlmacenPage() {
         </div>
       )}
 
-      {step === 'articulos' && (
+      {step === 'articulos' && destino && (
         <ArticulosStep
           almacen={ALMACEN_SIN_PALLET}
+          destino={destino.codigo}
           articulos={disponibles.articulos}
           cantidades={cantidades}
           onCantidadChange={cambiarCantidad}
           isLoading={disponibles.isLoading}
           error={disponibles.error}
           onRetry={() => void disponibles.reload()}
-          onContinue={() => setStep('resumen')}
+          onContinue={continuarConArticulos}
         />
       )}
 
@@ -386,11 +414,6 @@ export default function TransferenciaAlmacenPage() {
 
       {step === 'extras' && (
         <div className="space-y-2 border-t border-border bg-card px-4 py-3">
-          {sinPallet && (
-            <Alert type="info">
-              El guardado desde {ALMACEN_SIN_PALLET} aún no está disponible. Esta transferencia no se registrará.
-            </Alert>
-          )}
           {saveError && <Alert type="error">{saveError}</Alert>}
           <Button
             fullWidth
@@ -404,10 +427,10 @@ export default function TransferenciaAlmacenPage() {
         </div>
       )}
 
-      {step === 'guardado' && guardada && pallet && origen && destino && (
+      {step === 'guardado' && guardada && origen && destino && (
         <TransferenciaGuardada
           vales={guardada}
-          pallet={pallet.codigo}
+          pallet={pallet?.codigo ?? ''}
           origen={origen.codigo}
           destino={destino.codigo}
           ubicacion={requiereUbicacion ? selector.codigo : undefined}
@@ -426,12 +449,21 @@ export default function TransferenciaAlmacenPage() {
         onConfirm={() => void handleGuardar()}
         onCancel={cerrarConfirmar}
       >
-        {pallet && origen && destino && (
+        {origen && destino && (
           <dl className="space-y-1.5 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Pallet</dt>
-              <dd className="font-mono font-semibold">{pallet.codigo}</dd>
-            </div>
+            {sinPallet ? (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Artículos</dt>
+                <dd className="font-mono font-semibold">{seleccionados.length}</dd>
+              </div>
+            ) : (
+              pallet && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Pallet</dt>
+                  <dd className="font-mono font-semibold">{pallet.codigo}</dd>
+                </div>
+              )
+            )}
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">De → a</dt>
               <dd className="font-mono font-semibold">
