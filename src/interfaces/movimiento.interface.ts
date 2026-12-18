@@ -22,5 +22,5 @@ export interface Movement {
   clase: string
   contabiliza: boolean
   requiereReferencia: boolean
-  solicitaPlan: boolean
+  solicitaPlan: string
 }

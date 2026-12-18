@@ -410,7 +410,7 @@ export default function GenerarValePage() {
   const lineRules = { editable: movement?.tipo === 'SAL' }
   const allLines = groups.flatMap((g) => g.lineas)
   const linesValid = allLines.every((l) => isValeLineValid(l, lineRules))
-  const faltaPlan = !!movement?.solicitaPlan && !planDiario
+  const faltaPlan = movement?.solicitaPlan=='1' && !planDiario
   const totals = valeTotals(allLines)
   const canSave = linesValid && !faltaPlan && allLines.length > 0 && totals.weight > 0
 
@@ -435,7 +435,7 @@ export default function GenerarValePage() {
           warehouseCode: valeWarehouse,
           reference,
           username: user.usuario,
-          planDiarioCode: movement.solicitaPlan ? (planDiario?.codigo ?? null) : null,
+          planDiarioCode: movement.solicitaPlan!='0' ? (planDiario?.codigo ?? null) : null,
           groups,
           recepcionado,
           observations: observaciones,
@@ -558,7 +558,7 @@ export default function GenerarValePage() {
               onRemovePallet={removePallet}
               onRemoveLine={removeLine}
               plan={
-                movement.solicitaPlan
+                movement.solicitaPlan!='0'
                   ? { valor: planDiario, pendiente: faltaPlan && linesValid, onPick: () => goTo('plan') }
                   : undefined
               }
